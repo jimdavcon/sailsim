@@ -2,16 +2,17 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>Sailing Sim: Coordinate Lock Fix</title>
+    <title>Sailing Sim: Ironclad Edition</title>
     <style>
         body, html { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #002b36; font-family: monospace; }
         #world-pane { position: absolute; top: 0; left: 0; right: 300px; bottom: 0; background: #eee8d5; }
-        #ui-sidebar { position: absolute; top: 0; right: 0; width: 300px; bottom: 0; background: #073642; color: #93a1a1; padding: 15px; box-sizing: border-box; border-left: 4px solid #586e75; overflow-y: auto; }
+        #ui-sidebar { position: absolute; top: 0; right: 0; width: 300px; bottom: 0; background: #073642; color: #93a1a1; padding: 15px; box-sizing: border-box; border-left: 4px solid #586e75; overflow-y: auto; z-index:100; }
         canvas { width: 100%; height: 100%; display: block; }
         .telemetry { background: #00212b; padding: 10px; border: 1px solid #586e75; font-size: 11px; color: #268bd2; margin-bottom: 15px; }
         label { font-size: 11px; font-weight: bold; color: #859900; display: block; margin-top: 10px; }
         input[type=range] { width: 100%; margin: 5px 0; accent-color: #b58900; }
         .val { float: right; color: #b58900; font-weight: bold; }
+        hr { border: 0; border-top: 1px solid #586e75; margin: 15px 0; }
     </style>
 </head>
 <body>
@@ -19,12 +20,10 @@
 <div id="world-pane"><canvas id="simCanvas"></canvas></div>
 
 <div id="ui-sidebar">
-    <h3 style="color:#b58900; margin-top:0;">WING ALIGNMENT FIX</h3>
-    
+    <h3 style="color:#b58900; margin-top:0;">STABLE CONTROL</h3>
     <div class="telemetry">
-        SPD: <span id="spd-val">0.0</span> kts<br>
-        REL WIND: <span id="rel-w">0</span>°<br>
-        W-CL: <span id="cl-val">0.0</span> | H-CL: <span id="hcl-val">0.0</span>
+        SPD: <span id="spd-val">0.0</span> kts | CTE: <span id="cte-val">0</span><br>
+        H-AOA: <span id="h-aoa">0.0</span>° | W-CL: <span id="cl-val">0.0</span>
     </div>
     
     <label>WIND SPEED (KTS) <span class="val" id="wsv">0</span></label>
@@ -33,10 +32,12 @@
     <label>WIND DIRECTION <span class="val" id="wdv">45°</span></label>
     <input type="range" id="wDir" min="0" max="360" value="45">
 
-    <hr style="border:0; border-top:1px solid #586e75; margin:15px 0;">
-
+    <hr>
     <label>P-GAIN <span class="val" id="pv">72</span></label>
     <input type="range" id="gP" min="0" max="200" value="72">
+    
+    <label>I-GAIN <span class="val" id="iv">0.8</span></label>
+    <input type="range" id="gI" min="0" max="5" step="0.1" value="0.8">
     
     <label>D-GAIN <span class="val" id="dv">15</span></label>
     <input type="range" id="gD" min="1" max="100" value="15">
@@ -47,19 +48,18 @@ window.onload = function() {
     const canvas = document.getElementById('simCanvas');
     const ctx = canvas.getContext('2d');
     const KNOTS_TO_FTS = 1.68781;
-    const AIR_DENSITY = 1.225;
-    const WATER_DENSITY = 1025;
+    const AIR_DENS = 1.225, WAT_DENS = 1025;
     const POLAR = { 0:[0,0.01], 5:[0.5,0.02], 10:[1.0,0.04], 12.6:[1.2,0.06], 15:[1.4,0.1], 90:[0,1.2] };
 
-    let Kp = 72, Kd = 15;
+    let Kp = 72, Ki = 0.8, Kd = 15;
     let trueWind = { angle: 45 * Math.PI/180, speed: 0 };
     let boat = { x:0, y:0, theta:0, omega:0, vx:0, vy:0, sails:[{x:14, a:0}, {x:-14, a:0}] };
-    let waypoints = [], currentWP = 1, PX_PER_FT = 1, lastT = {x:0, y:0};
+    let waypoints = [], currentWP = 1, cteInt = 0, lastT = {x:0, y:0}, PX_PER_FT = 1;
 
     function getCoeffs(aoaRad) {
         let deg = Math.min(90, Math.abs(aoaRad * 180 / Math.PI));
-        let keys = Object.keys(POLAR).map(Number).sort((a,b)=>a-b);
         let cl = 0, cd = 1.2;
+        let keys = Object.keys(POLAR).map(Number).sort((a,b)=>a-b);
         for (let i=0; i<keys.length-1; i++) {
             if (deg >= keys[i] && deg <= keys[i+1]) {
                 let t = (deg - keys[i]) / (keys[i+1] - keys[i]);
@@ -81,82 +81,68 @@ window.onload = function() {
     document.getElementById('wSpd').oninput = e => { trueWind.speed = +e.target.value * KNOTS_TO_FTS; document.getElementById('wsv').innerText = e.target.value; };
     document.getElementById('wDir').oninput = e => { trueWind.angle = +e.target.value * Math.PI/180; document.getElementById('wdv').innerText = e.target.value + "°"; };
     document.getElementById('gP').oninput = e => { Kp = +e.target.value; document.getElementById('pv').innerText = Kp; };
+    document.getElementById('gI').oninput = e => { Ki = +e.target.value; document.getElementById('iv').innerText = Ki; };
     document.getElementById('gD').oninput = e => { Kd = +e.target.value; document.getElementById('dv').innerText = Kd; };
 
-    function update() {
-        const dt = 0.016;
+    function step(dt) {
         let pA = waypoints[currentWP === 0 ? waypoints.length-1 : currentWP-1];
         let pB = waypoints[currentWP];
         let dx = pB.x-pA.x, dy = pB.y-pA.y, dist = Math.hypot(dx,dy);
-        let bx = boat.x-pA.x, by = boat.y-pA.y;
         let ux = dx/dist, uy = dy/dist, nx = -uy, ny = ux;
+        let bx = boat.x-pA.x, by = boat.y-pA.y;
         let atd = bx*ux + by*uy, cte = bx*nx + by*ny;
 
-        if (Math.hypot(pB.x-boat.x, pB.y-boat.y) < pB.r) currentWP = (currentWP+1)%waypoints.length;
+        if (Math.hypot(pB.x-boat.x, pB.y-boat.y) < pB.r) { currentWP = (currentWP+1)%waypoints.length; cteInt = 0; }
         
-        // Navigation Logic
         let pAng = Math.atan2(dy, dx), wAng = (trueWind.angle + Math.PI);
         let wDiff = Math.abs(pAng - wAng);
         while(wDiff > Math.PI) wDiff = Math.abs(wDiff - 2*Math.PI);
         let tOff = (wDiff < 0.75) ? (cte > 0 ? 200 : -200) * PX_PER_FT : 0;
-        lastT.x = (pA.x + (atd + (dist-atd)*0.4)*ux) - (nx * tOff);
-        lastT.y = (pA.y + (atd + (dist-atd)*0.4)*uy) - (ny * tOff);
+        
+        cteInt = Math.max(-500, Math.min(500, cteInt + (cte/PX_PER_FT) * Ki * dt));
+        lastT.x = (pA.x + (atd + (dist-atd)*0.4)*ux) - (nx * (cteInt*PX_PER_FT + tOff));
+        lastT.y = (pA.y + (atd + (dist-atd)*0.4)*uy) - (ny * (cteInt*PX_PER_FT + tOff));
 
         let rb = Math.atan2(lastT.y-boat.y, lastT.x-boat.x) - boat.theta;
         while(rb > Math.PI) rb -= 2*Math.PI; while(rb < -Math.PI) rb += 2*Math.PI;
         boat.omega = Math.max(-4, Math.min(4, boat.omega + (rb * Kp - boat.omega * Kd) * dt));
         boat.theta += boat.omega * dt;
 
-        // --- Physics ---
         let tFx = 0, tFy = 0;
-        let windToGlobal = trueWind.angle + Math.PI; // Global direction wind is blowing
-        
+        let wGlob = trueWind.angle + Math.PI; 
         boat.sails.forEach(s => {
-            // 1. Calculate Apparent Wind in Boat Space
-            let appWindBoat = windToGlobal - boat.theta;
-            while(appWindBoat > Math.PI) appWindBoat -= 2*Math.PI;
-            while(appWindBoat < -Math.PI) appWindBoat += 2*Math.PI;
-            
-            // 2. Set wing AoA relative to that wind
-            let side = Math.sign(Math.sin(appWindBoat));
-            let targetAoA = 0.22; // 12.6 deg
-            
-            // 3. THIS IS THE KEY: The wing pivot angle (s.a) is the angle RELATIVE to the boat.
-            s.a = appWindBoat + (side * targetAoA);
-            
-            let c = getCoeffs(targetAoA);
-            let q = Math.min(6000, 0.5 * AIR_DENSITY * Math.pow(trueWind.speed, 2) * 6.0);
-            tFx += (c.cl * Math.sin(targetAoA) - c.cd * Math.cos(targetAoA)) * q;
-            tFy += (c.cl * Math.cos(targetAoA) + c.cd * Math.sin(targetAoA)) * side * q;
-            
-            document.getElementById('cl-val').innerText = c.cl.toFixed(1);
-            document.getElementById('rel-w').innerText = (appWindBoat * 180 / Math.PI).toFixed(0);
+            let relW = wGlob - boat.theta;
+            while(relW > Math.PI) relW -= 2*Math.PI; while(relW < -Math.PI) relW += 2*Math.PI;
+            let side = Math.sign(Math.sin(relW)), aoa = 0.22;
+            s.a = relW + (side * aoa);
+            let c = getCoeffs(aoa), q = 0.5 * AIR_DENS * Math.pow(trueWind.speed, 2) * 6.0;
+            tFx += (c.cl * Math.sin(aoa) - c.cd * Math.cos(aoa)) * q;
+            tFy += (c.cl * Math.cos(aoa) + c.cd * Math.sin(aoa)) * side * q;
         });
 
-        // Hydrodynamics
         let vF = boat.vx*Math.cos(boat.theta) + boat.vy*Math.sin(boat.theta);
         let vL = -boat.vx*Math.sin(boat.theta) + boat.vy*Math.cos(boat.theta);
         let hAOA = -Math.atan2(vL, vF || 0.0001);
-        let hc = getCoeffs(hAOA), hq = 0.5 * WATER_DENSITY * (vF*vF + vL*vL) * 0.18;
-        vF += (tFx - (hc.cd*Math.cos(hAOA)-hc.cl*Math.sin(hAOA))*hq - Math.abs(vF)*0.25) * dt;
+        let hc = getCoeffs(hAOA), hq = 0.5 * WAT_DENS * (vF*vF + vL*vL) * 0.2;
+        vF += (tFx - (hc.cd*Math.cos(hAOA)-hc.cl*Math.sin(hAOA))*hq - Math.abs(vF)*0.3) * dt;
         vL += (tFy + (hc.cl*Math.cos(hAOA)+hc.cd*Math.sin(hAOA))*hq) * dt;
         vF *= 0.99; vL *= 0.92;
         boat.vx = vF*Math.cos(boat.theta) - vL*Math.sin(boat.theta);
         boat.vy = vF*Math.sin(boat.theta) + vL*Math.cos(boat.theta);
-        boat.x += boat.vx; boat.y += boat.vy;
-        document.getElementById('spd-val').innerText = (vF/KNOTS_TO_FTS).toFixed(1);
-        document.getElementById('hcl-val').innerText = hc.cl.toFixed(1);
+        boat.x += boat.vx * dt * 60; boat.y += boat.vy * dt * 60;
     }
 
-    function draw() {
+    function loop() {
+        // Sub-stepping for stability
+        for(let i=0; i<10; i++) step(0.0016);
+        
         ctx.fillStyle = "#eee8d5"; ctx.fillRect(0,0,canvas.width, canvas.height);
         ctx.save(); ctx.translate(canvas.width/2, canvas.height/2);
         
-        // Waypoints & Corridors
         waypoints.forEach((wp, i) => {
             let p = waypoints[i===0?waypoints.length-1:i-1];
             let ang = Math.atan2(wp.y-p.y, wp.x-p.x);
-            ctx.lineWidth = 6; ctx.strokeStyle = (i===currentWP)?"rgba(181,137,0,0.4)":"rgba(88,110,117,0.08)";
+            ctx.lineWidth = 6; ctx.strokeStyle = (i===currentWP)?"rgba(181,137,0,0.4)":"rgba(88,110,117,0.1)";
             ctx.beginPath();
             ctx.moveTo(p.x + wp.r*Math.cos(ang+1.57), p.y + wp.r*Math.sin(ang+1.57));
             ctx.lineTo(wp.x + wp.r*Math.cos(ang+1.57), wp.y + wp.r*Math.sin(ang+1.57));
@@ -168,27 +154,23 @@ window.onload = function() {
             ctx.restore();
         });
 
-        // Boat
         ctx.save(); ctx.translate(boat.x, boat.y); ctx.rotate(boat.theta);
         ctx.strokeStyle="#073642"; ctx.lineWidth=3; ctx.strokeRect(-18,-12,36,24);
-        ctx.fillStyle="#dc322f"; ctx.fillRect(12,-4,8,8); // Bow
-        
         boat.sails.forEach(s => {
-            ctx.save(); ctx.translate(s.x, 0); 
-            // The wing's rotation 's.a' is already relative to the boat's 'theta'.
-            ctx.rotate(s.a);
+            ctx.save(); ctx.translate(s.x, 0); ctx.rotate(s.a);
             ctx.fillStyle="#2aa198"; ctx.fillRect(-14,-2.5,28,5);
-            ctx.fillStyle="#dc322f"; ctx.beginPath(); ctx.arc(14,0,4,0,7); ctx.fill(); // LEADING EDGE
+            ctx.fillStyle="#dc322f"; ctx.beginPath(); ctx.arc(14,0,4,0,7); ctx.fill();
             ctx.restore();
         });
         ctx.restore();
-        
         ctx.fillStyle="#268bd2"; ctx.beginPath(); ctx.arc(lastT.x, lastT.y, 8, 0, 7); ctx.fill();
         ctx.restore();
+
+        document.getElementById('spd-val').innerText = (Math.hypot(boat.vx, boat.vy)/KNOTS_TO_FTS).toFixed(1);
+        requestAnimationFrame(loop);
     }
 
-    function frame() { update(); draw(); requestAnimationFrame(frame); }
-    window.onresize = resize; resize(); frame();
+    window.onresize = resize; resize(); loop();
 };
 </script>
 </body>

@@ -1,177 +1,577 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <title>Sailing Sim: Ironclad Edition</title>
-    <style>
-        body, html { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #002b36; font-family: monospace; }
-        #world-pane { position: absolute; top: 0; left: 0; right: 300px; bottom: 0; background: #eee8d5; }
-        #ui-sidebar { position: absolute; top: 0; right: 0; width: 300px; bottom: 0; background: #073642; color: #93a1a1; padding: 15px; box-sizing: border-box; border-left: 4px solid #586e75; overflow-y: auto; z-index:100; }
-        canvas { width: 100%; height: 100%; display: block; }
-        .telemetry { background: #00212b; padding: 10px; border: 1px solid #586e75; font-size: 11px; color: #268bd2; margin-bottom: 15px; }
-        label { font-size: 11px; font-weight: bold; color: #859900; display: block; margin-top: 10px; }
-        input[type=range] { width: 100%; margin: 5px 0; accent-color: #b58900; }
-        .val { float: right; color: #b58900; font-weight: bold; }
-        hr { border: 0; border-top: 1px solid #586e75; margin: 15px 0; }
-    </style>
-</head>
-<body>
-
-<div id="world-pane"><canvas id="simCanvas"></canvas></div>
-
-<div id="ui-sidebar">
-    <h3 style="color:#b58900; margin-top:0;">STABLE CONTROL</h3>
-    <div class="telemetry">
-        SPD: <span id="spd-val">0.0</span> kts | CTE: <span id="cte-val">0</span><br>
-        H-AOA: <span id="h-aoa">0.0</span>° | W-CL: <span id="cl-val">0.0</span>
-    </div>
-    
-    <label>WIND SPEED (KTS) <span class="val" id="wsv">0</span></label>
-    <input type="range" id="wSpd" min="0" max="80" value="0">
-
-    <label>WIND DIRECTION <span class="val" id="wdv">45°</span></label>
-    <input type="range" id="wDir" min="0" max="360" value="45">
-
-    <hr>
-    <label>P-GAIN <span class="val" id="pv">72</span></label>
-    <input type="range" id="gP" min="0" max="200" value="72">
-    
-    <label>I-GAIN <span class="val" id="iv">0.8</span></label>
-    <input type="range" id="gI" min="0" max="5" step="0.1" value="0.8">
-    
-    <label>D-GAIN <span class="val" id="dv">15</span></label>
-    <input type="range" id="gD" min="1" max="100" value="15">
-</div>
-
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Twin-sail sailboat simulation</title>
+<style>
+:root{--bg:#f3f1ec;--fg:#16232e;--mut:#5d6b76;--card:#fbfaf7;--line:#cfd3d4;--water:#cfe3ea;--grid:#b9d2da;--corr:#e3f0f3;--acc:#0b6e8f;--wp:#c2410c;--hull:#243342;--sail:#fffdf5;--ok:#15803d;--bad:#d62828;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e161d;--fg:#e4ebef;--mut:#93a3ad;--card:#16222b;--line:#2c3b46;--water:#0f2a35;--grid:#1b4150;--corr:#1a4657;--acc:#4cc2e6;--wp:#fb923c;--hull:#c9d6df;--sail:#f5f1e4;--ok:#34d399;--bad:#ff6b6b;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0e161d;--fg:#e4ebef;--mut:#93a3ad;--card:#16222b;--line:#2c3b46;--water:#0f2a35;--grid:#1b4150;--corr:#1a4657;--acc:#4cc2e6;--wp:#fb923c;--hull:#c9d6df;--sail:#f5f1e4;--ok:#34d399;--bad:#ff6b6b;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 "Avenir Next","Segoe UI",system-ui,sans-serif}
+main{max-width:1200px;margin:0 auto;padding:14px;display:grid;gap:14px;grid-template-columns:minmax(0,1fr) 310px}
+@media (max-width:900px){main{grid-template-columns:1fr}}
+h1{font:600 20px/1.2 Georgia,"Times New Roman",serif;margin:0 0 2px}
+h2{font:600 11px/1 system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--mut);margin:6px 0 0}
+p.s{margin:0 0 8px;color:var(--mut);font-size:13px}
+canvas{width:100%;aspect-ratio:8/5;display:block;border:1px solid var(--line);border-radius:6px;touch-action:none;cursor:crosshair}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:12px;display:grid;gap:9px;align-content:start}
+label{display:grid;gap:2px;font-size:13px;color:var(--mut)}label b{color:var(--fg);font-weight:600}
+input[type=range]{width:100%;accent-color:var(--acc)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+button,select{font:inherit;padding:6px 12px;border:1px solid var(--line);border-radius:5px;background:var(--bg);color:var(--fg);cursor:pointer}
+button.go{background:var(--acc);color:#fff;border-color:var(--acc);font-weight:600}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+#hud{font:12.5px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre;margin:0}
+</style></head><body><main>
+<section><h1>Twin-sail sailboat</h1>
+<p class="s">Click water: add waypoint · drag centre: move · drag circle edge: set corridor width · right-click or Delete: remove. Boat drawn 4× actual size.</p>
+<canvas id="cv"></canvas></section>
+<aside class="panel">
+<div class="row"><button id="run" class="go">Start</button><button id="rst">Reset boat</button>
+<select id="sp" aria-label="Simulation speed"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option><option value="8" selected>8×</option></select>
+<label style="display:flex;gap:6px;align-items:center"><input id="lp" type="checkbox" checked> Loop</label></div>
+<h2>Wind</h2>
+<label><span>Wind from <b id="wdv"></b></span><input id="wd" type="range" min="0" max="359" value="0"></label>
+<label><span>Wind speed <b id="wsv"></b></span><input id="ws" type="range" min="0" max="15" step=".5" value="6"></label>
+<h2>Controller tuning</h2>
+<label><span>Sail keep-out angle <b id="kov"></b></span><input id="ko" type="range" min="15" max="60" step="1" value="50"></label>
+<label><span>Tack CTE limit <b id="tlv"></b></span><input id="tl" type="range" min="10" max="50" step="1" value="20"></label>
+<label><span>Return aim point <b id="rfv"></b></span><input id="rf" type="range" min="0" max="50" step="1" value="40"></label>
+<label><span>Heading P gain <b id="kpv"></b></span><input id="kp" type="range" min=".2" max="3" step=".05" value="1.6"></label>
+<label><span>Yaw-rate P gain <b id="krv"></b></span><input id="kr" type="range" min=".5" max="6" step=".1" value="3.4"></label>
+<label><span>Heading I gain <b id="kiv"></b></span><input id="ki" type="range" min="0" max="40" step="1" value="17"></label>
+<div class="row"><button id="kdef">Default gains</button></div>
+<h2>Sail actuator</h2>
+<label><span>Sail rate limit <b id="rlv"></b></span><input id="rl" type="range" min="0" max="90" step="1" value="90"></label>
+<h2>Route</h2>
+<div class="row"><button id="del">Delete selected</button><button id="clr">Clear all</button></div>
+<pre id="hud"></pre></aside></main>
 <script>
-window.onload = function() {
-    const canvas = document.getElementById('simCanvas');
-    const ctx = canvas.getContext('2d');
-    const KNOTS_TO_FTS = 1.68781;
-    const AIR_DENS = 1.225, WAT_DENS = 1025;
-    const POLAR = { 0:[0,0.01], 5:[0.5,0.02], 10:[1.0,0.04], 12.6:[1.2,0.06], 15:[1.4,0.1], 90:[0,1.2] };
-
-    let Kp = 72, Ki = 0.8, Kd = 15;
-    let trueWind = { angle: 45 * Math.PI/180, speed: 0 };
-    let boat = { x:0, y:0, theta:0, omega:0, vx:0, vy:0, sails:[{x:14, a:0}, {x:-14, a:0}] };
-    let waypoints = [], currentWP = 1, cteInt = 0, lastT = {x:0, y:0}, PX_PER_FT = 1;
-
-    function getCoeffs(aoaRad) {
-        let deg = Math.min(90, Math.abs(aoaRad * 180 / Math.PI));
-        let cl = 0, cd = 1.2;
-        let keys = Object.keys(POLAR).map(Number).sort((a,b)=>a-b);
-        for (let i=0; i<keys.length-1; i++) {
-            if (deg >= keys[i] && deg <= keys[i+1]) {
-                let t = (deg - keys[i]) / (keys[i+1] - keys[i]);
-                cl = POLAR[keys[i]][0] + t*(POLAR[keys[i+1]][0]-POLAR[keys[i]][0]);
-                cd = POLAR[keys[i]][1] + t*(POLAR[keys[i+1]][1]-POLAR[keys[i]][1]);
-                break;
-            }
-        }
-        return { cl: cl * Math.sign(aoaRad), cd: cd };
-    }
-
-    function resize() {
-        canvas.width = canvas.offsetWidth; canvas.height = canvas.offsetHeight;
-        PX_PER_FT = Math.min(canvas.width, canvas.height) / 2200;
-        const d = 550 * PX_PER_FT, r = 120 * PX_PER_FT;
-        waypoints = [{x:0,y:0,r:r}, {x:d,y:-d,r:r}, {x:d,y:d,r:r}, {x:-d,y:d,r:r}, {x:-d,y:-d,r:r}];
-    }
-
-    document.getElementById('wSpd').oninput = e => { trueWind.speed = +e.target.value * KNOTS_TO_FTS; document.getElementById('wsv').innerText = e.target.value; };
-    document.getElementById('wDir').oninput = e => { trueWind.angle = +e.target.value * Math.PI/180; document.getElementById('wdv').innerText = e.target.value + "°"; };
-    document.getElementById('gP').oninput = e => { Kp = +e.target.value; document.getElementById('pv').innerText = Kp; };
-    document.getElementById('gI').oninput = e => { Ki = +e.target.value; document.getElementById('iv').innerText = Ki; };
-    document.getElementById('gD').oninput = e => { Kd = +e.target.value; document.getElementById('dv').innerText = Kd; };
-
-    function step(dt) {
-        let pA = waypoints[currentWP === 0 ? waypoints.length-1 : currentWP-1];
-        let pB = waypoints[currentWP];
-        let dx = pB.x-pA.x, dy = pB.y-pA.y, dist = Math.hypot(dx,dy);
-        let ux = dx/dist, uy = dy/dist, nx = -uy, ny = ux;
-        let bx = boat.x-pA.x, by = boat.y-pA.y;
-        let atd = bx*ux + by*uy, cte = bx*nx + by*ny;
-
-        if (Math.hypot(pB.x-boat.x, pB.y-boat.y) < pB.r) { currentWP = (currentWP+1)%waypoints.length; cteInt = 0; }
-        
-        let pAng = Math.atan2(dy, dx), wAng = (trueWind.angle + Math.PI);
-        let wDiff = Math.abs(pAng - wAng);
-        while(wDiff > Math.PI) wDiff = Math.abs(wDiff - 2*Math.PI);
-        let tOff = (wDiff < 0.75) ? (cte > 0 ? 200 : -200) * PX_PER_FT : 0;
-        
-        cteInt = Math.max(-500, Math.min(500, cteInt + (cte/PX_PER_FT) * Ki * dt));
-        lastT.x = (pA.x + (atd + (dist-atd)*0.4)*ux) - (nx * (cteInt*PX_PER_FT + tOff));
-        lastT.y = (pA.y + (atd + (dist-atd)*0.4)*uy) - (ny * (cteInt*PX_PER_FT + tOff));
-
-        let rb = Math.atan2(lastT.y-boat.y, lastT.x-boat.x) - boat.theta;
-        while(rb > Math.PI) rb -= 2*Math.PI; while(rb < -Math.PI) rb += 2*Math.PI;
-        boat.omega = Math.max(-4, Math.min(4, boat.omega + (rb * Kp - boat.omega * Kd) * dt));
-        boat.theta += boat.omega * dt;
-
-        let tFx = 0, tFy = 0;
-        let wGlob = trueWind.angle + Math.PI; 
-        boat.sails.forEach(s => {
-            let relW = wGlob - boat.theta;
-            while(relW > Math.PI) relW -= 2*Math.PI; while(relW < -Math.PI) relW += 2*Math.PI;
-            let side = Math.sign(Math.sin(relW)), aoa = 0.22;
-            s.a = relW + (side * aoa);
-            let c = getCoeffs(aoa), q = 0.5 * AIR_DENS * Math.pow(trueWind.speed, 2) * 6.0;
-            tFx += (c.cl * Math.sin(aoa) - c.cd * Math.cos(aoa)) * q;
-            tFy += (c.cl * Math.cos(aoa) + c.cd * Math.sin(aoa)) * side * q;
-        });
-
-        let vF = boat.vx*Math.cos(boat.theta) + boat.vy*Math.sin(boat.theta);
-        let vL = -boat.vx*Math.sin(boat.theta) + boat.vy*Math.cos(boat.theta);
-        let hAOA = -Math.atan2(vL, vF || 0.0001);
-        let hc = getCoeffs(hAOA), hq = 0.5 * WAT_DENS * (vF*vF + vL*vL) * 0.2;
-        vF += (tFx - (hc.cd*Math.cos(hAOA)-hc.cl*Math.sin(hAOA))*hq - Math.abs(vF)*0.3) * dt;
-        vL += (tFy + (hc.cl*Math.cos(hAOA)+hc.cd*Math.sin(hAOA))*hq) * dt;
-        vF *= 0.99; vL *= 0.92;
-        boat.vx = vF*Math.cos(boat.theta) - vL*Math.sin(boat.theta);
-        boat.vy = vF*Math.sin(boat.theta) + vL*Math.cos(boat.theta);
-        boat.x += boat.vx * dt * 60; boat.y += boat.vy * dt * 60;
-    }
-
-    function loop() {
-        // Sub-stepping for stability
-        for(let i=0; i<10; i++) step(0.0016);
-        
-        ctx.fillStyle = "#eee8d5"; ctx.fillRect(0,0,canvas.width, canvas.height);
-        ctx.save(); ctx.translate(canvas.width/2, canvas.height/2);
-        
-        waypoints.forEach((wp, i) => {
-            let p = waypoints[i===0?waypoints.length-1:i-1];
-            let ang = Math.atan2(wp.y-p.y, wp.x-p.x);
-            ctx.lineWidth = 6; ctx.strokeStyle = (i===currentWP)?"rgba(181,137,0,0.4)":"rgba(88,110,117,0.1)";
-            ctx.beginPath();
-            ctx.moveTo(p.x + wp.r*Math.cos(ang+1.57), p.y + wp.r*Math.sin(ang+1.57));
-            ctx.lineTo(wp.x + wp.r*Math.cos(ang+1.57), wp.y + wp.r*Math.sin(ang+1.57));
-            ctx.moveTo(p.x + wp.r*Math.cos(ang-1.57), p.y + wp.r*Math.sin(ang-1.57));
-            ctx.lineTo(wp.x + wp.r*Math.cos(ang-1.57), wp.y + wp.r*Math.sin(ang-1.57));
-            ctx.stroke();
-            ctx.save(); ctx.translate(wp.x, wp.y); ctx.rotate(trueWind.angle);
-            ctx.strokeStyle = "#859900"; ctx.lineWidth=3; ctx.beginPath(); ctx.moveTo(0,-20); ctx.lineTo(0,20); ctx.lineTo(-6,10); ctx.moveTo(0,20); ctx.lineTo(6,10); ctx.stroke();
-            ctx.restore();
-        });
-
-        ctx.save(); ctx.translate(boat.x, boat.y); ctx.rotate(boat.theta);
-        ctx.strokeStyle="#073642"; ctx.lineWidth=3; ctx.strokeRect(-18,-12,36,24);
-        boat.sails.forEach(s => {
-            ctx.save(); ctx.translate(s.x, 0); ctx.rotate(s.a);
-            ctx.fillStyle="#2aa198"; ctx.fillRect(-14,-2.5,28,5);
-            ctx.fillStyle="#dc322f"; ctx.beginPath(); ctx.arc(14,0,4,0,7); ctx.fill();
-            ctx.restore();
-        });
-        ctx.restore();
-        ctx.fillStyle="#268bd2"; ctx.beginPath(); ctx.arc(lastT.x, lastT.y, 8, 0, 7); ctx.fill();
-        ctx.restore();
-
-        document.getElementById('spd-val').innerText = (Math.hypot(boat.vx, boat.vy)/KNOTS_TO_FTS).toFixed(1);
-        requestAnimationFrame(loop);
-    }
-
-    window.onresize = resize; resize(); loop();
+/* =====================================================================
+   0. UTILITIES
+   ===================================================================== */
+const D2R = Math.PI / 180, R2D = 180 / Math.PI;
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const wrap = a => {                       // wrap angle to (-pi, pi]
+  a %= 2 * Math.PI;
+  if (a > Math.PI) a -= 2 * Math.PI;
+  if (a <= -Math.PI) a += 2 * Math.PI;
+  return a;
 };
-</script>
-</body>
-</html>
+// piecewise-linear interpolation of table (xs ascending, ys) at x
+function interp(xs, ys, x) {
+  if (x <= xs[0]) return ys[0];
+  for (let i = 1; i < xs.length; i++)
+    if (x <= xs[i]) return ys[i-1] + (ys[i] - ys[i-1]) * (x - xs[i-1]) / (xs[i] - xs[i-1]);
+  return ys[ys.length - 1];
+}
+
+/* =====================================================================
+   1. AEROFOIL MODEL: NACA 0015 (symmetric section)
+   Section data are approximate published low-speed values (Re ~ 0.5-1e6),
+   stored for angle of attack 0..90 deg; the section is symmetric, so
+   CL and CM are odd functions of alpha and CD is even.
+   ===================================================================== */
+const NACA0015 = {
+  alpha: [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 25, 30, 40, 50, 60, 70, 80, 90],
+  cl:    [0, .22, .44, .66, .87, 1.06, 1.22, 1.35, 1.42, 1.10, .95, .90, .92, .93, .88, .75, .55, .30, 0],
+  cd:    [.0065, .0068, .0075, .009, .011, .014, .019, .027, .040, .090, .150, .280, .420, .750, 1.05, 1.30, 1.50, 1.65, 1.80]
+};
+// 2-D section CL, CD for alpha in 0..180 deg. Above 90 deg the flow comes from the
+// trailing edge: mirror the data, with reduced lift and increased drag (blunt trailing edge).
+function section2D(a) {
+  if (a <= 90) return [interp(NACA0015.alpha, NACA0015.cl, a), interp(NACA0015.alpha, NACA0015.cd, a)];
+  const m = 180 - a;
+  return [-0.75 * interp(NACA0015.alpha, NACA0015.cl, m), Math.max(1.1 * interp(NACA0015.alpha, NACA0015.cd, m), .03)];
+}
+// Build a finite-wing (aspect ratio AR) coefficient table, 1-degree resolution, alpha 0..180.
+// Lifting-line correction: the induced angle of attack alpha_i = CL/(pi AR e) reduces the
+// effective angle seen by the section (solved by fixed-point iteration) and adds induced drag.
+// Pitching moment about the quarter chord is ~0 while attached; after stall the centre of
+// pressure moves toward mid-chord, approximated as CM = -0.25 * CN * w (w blends in 14-22 deg).
+function buildFoilTable(AR) {
+  const e = .85, tab = { cl: [], cd: [], cm: [] };
+  for (let a = 0; a <= 180; a++) {
+    let cl = 0, ae = a;
+    for (let i = 0; i < 10; i++) {
+      ae = clamp(a - R2D * cl / (Math.PI * AR * e), 0, 180);
+      cl = .5 * cl + .5 * section2D(ae)[0];
+    }
+    const cd = section2D(ae)[1] + cl * cl / (Math.PI * AR * e);
+    const cn = cl * Math.cos(a * D2R) + cd * Math.sin(a * D2R);          // normal-force coefficient
+    const w = clamp((Math.min(a, 180 - a) - 14) / 8, 0, 1);
+    tab.cl.push(cl); tab.cd.push(cd); tab.cm.push(-0.25 * cn * w * w * (3 - 2 * w));
+  }
+  return tab;
+}
+// Look up [CL, CD, CM] at signed alpha (rad)
+function foilCoef(tab, alpha) {
+  const a = Math.abs(alpha) * R2D, i = Math.min(Math.floor(a), 179), f = a - i, s = Math.sign(alpha);
+  const L = k => tab[k][i] + f * (tab[k][i+1] - tab[k][i]);
+  return [s * L('cl'), L('cd'), s * L('cm')];
+}
+// Load on one foil. (wx,wy) = fluid velocity relative to the foil in body axes,
+// gamma = chord direction (leading edge -> trailing edge) in body axes.
+// Returns body-axis force (fx,fy) and yaw-sense section moment mz.
+// Lift is perpendicular to the flow (lift direction = flow direction rotated +90deg for alpha>0),
+// drag along the flow. CM>0 means nose-up (increasing alpha), which is clockwise in plan view.
+function foilLoads(rho, f, wx, wy, gamma) {
+  const V2 = wx * wx + wy * wy;
+  if (V2 < 1e-6) return [0, 0, 0];
+  const beta = Math.atan2(wy, wx);
+  const [CL, CD0, CM] = foilCoef(f.tab, wrap(beta - gamma)), CD = CD0 + f.cdPar;
+  const q = .5 * rho * V2 * f.S;
+  return [q * (-CL * Math.sin(beta) + CD * Math.cos(beta)),
+          q * ( CL * Math.cos(beta) + CD * Math.sin(beta)),
+          -CM * q * f.chord];
+}
+
+/* =====================================================================
+   2. BOAT PARAMETERS (body axes: x forward, y to port, yaw CCW)
+   ===================================================================== */
+const P = {
+  mu: 290, mv: 500, Iz: 420,              // surge / sway mass incl. added mass, yaw inertia
+  rhoA: 1.225, rhoW: 1000,
+  sailRate: 90 * D2R, sailMax: Math.PI,   // actuator rate limit (user adjustable); wing sails rotate continuously through 360 deg, so no angle limit (|theta| <= pi is just the wrapped range)
+  // Sail span = sqrt(S*AR) = 4.5 m (longer than the 4 m hull), chord = sqrt(S/AR) = 1.5 m, area 6.75 m^2 each
+  // Masts sit half a chord (0.75 m) in from the bow and stern of the 4 m hull: x = +-(2.0 - 0.75) = +-1.25 m.
+  // A single hull/keel foil sits at the hull midpoint, so it adds sideways resistance but no yaw damping arm.
+  sails: [{ x: 1.25, S: 6.75, AR: 3, cdPar: .01 },  // fore sail mast
+          { x: -1.25, S: 6.75, AR: 3, cdPar: .01 }], // aft sail mast
+  hull:  [{ x: 0, S: 2.0, AR: 1.5, cdPar: .02 }]     // hull/keel (water foil) at midpoint
+};
+[...P.sails, ...P.hull].forEach(f => { f.chord = Math.sqrt(f.S / f.AR); f.tab = buildFoilTable(f.AR); });
+
+// Sail wrench about the CG. The aerodynamic centre (25% chord) is 0.1 chord ahead of the mast
+// (mast at 35% chord), so the force acts there; the section moment is added to the yaw moment.
+// flowAt(px,py) supplies the relative air velocity at the aerodynamic centre.
+function sailWrench(m, gamma, flowAt) {
+  const px = m.x - .1 * m.chord * Math.cos(gamma), py = -.1 * m.chord * Math.sin(gamma);
+  const [wx, wy] = flowAt(px, py);
+  const [fx, fy, mz] = foilLoads(P.rhoA, m, wx, wy, gamma);
+  return [fx, fy, px * fy - py * fx + mz];     // [Fx, Fy, N]
+}
+
+/* =====================================================================
+   3. BOAT DYNAMICS  (no control logic: takes sail angle commands, returns motion)
+   ===================================================================== */
+class Boat {
+  constructor() { this.reset(); }
+  reset() { Object.assign(this, { x: 20, y: 20, psi: 60 * D2R, u: .5, v: 0, r: 0, th: [0, 0], t: 0 }); }
+
+  // Sensor outputs for the controller: states and apparent wind at each mast (body axes)
+  sense(w) {
+    const c = Math.cos(this.psi), s = Math.sin(this.psi);
+    const wb = [w.vx * c + w.vy * s, -w.vx * s + w.vy * c];
+    return { x: this.x, y: this.y, psi: this.psi, u: this.u, v: this.v, r: this.r, wf: w.wf,
+             aw: P.sails.map(m => [wb[0] - this.u, wb[1] - (this.v + this.r * m.x)]) };
+  }
+
+  step(dt, cmd, w) {
+    const { u, v, r } = this;
+    // Sail servos: move toward commanded angle at no more than the rate limit
+    for (let i = 0; i < 2; i++)
+      this.th[i] += clamp(wrap(cmd[i] - this.th[i]), -P.sailRate * dt, P.sailRate * dt);
+
+    const c = Math.cos(this.psi), s = Math.sin(this.psi);
+    const wb = [w.vx * c + w.vy * s, -w.vx * s + w.vy * c];   // true wind in body axes
+    let X = 0, Y = 0, N = 0;
+
+    // Sails: air velocity relative to a point (px,py) = wind - boat point velocity
+    P.sails.forEach((m, i) => {
+      const [fx, fy, n] = sailWrench(m, this.th[i] + Math.PI,
+        (px, py) => [wb[0] - (u - r * py), wb[1] - (v + r * px)]);
+      X += fx; Y += fy; N += n;
+    });
+    // Hull/keel strips: water is at rest, chord pointing aft (gamma = pi)
+    P.hull.forEach(h => {
+      const [fx, fy, mz] = foilLoads(P.rhoW, h, -u, -(v + r * h.x), Math.PI);
+      X += fx; Y += fy; N += h.x * fy + mz;
+    });
+    N -= (30 + 80 * Math.abs(r)) * r;                           // extra yaw damping
+
+    // Rigid-body equations with added mass (Coriolis and Munk terms included)
+    this.u += dt * (X + P.mv * v * r) / P.mu;
+    this.v += dt * (Y - P.mu * u * r) / P.mv;
+    this.r += dt * (N - (P.mv - P.mu) * u * v) / P.Iz;
+    this.psi = wrap(this.psi + dt * this.r);
+    this.x += dt * (this.u * Math.cos(this.psi) - this.v * Math.sin(this.psi));
+    this.y += dt * (this.u * Math.sin(this.psi) + this.v * Math.cos(this.psi));
+    this.t += dt;
+  }
+}
+
+/* =====================================================================
+   4. CORRIDOR GEOMETRY
+   Each waypoint is a circle {x,y,r}; the corridor of a leg is the convex hull of
+   the two end circles (the circles plus their external tangent lines).
+   The hull equals the union of circles centred at c(t) = c1 + t(c2-c1) with
+   radius R(t) = r1 + t(r2-r1), t in [0,1].
+   ===================================================================== */
+// Signed distance from point p outside the leg corridor (<= 0 means inside).
+// f(t) = |p - c(t)| - R(t) is convex in t, so ternary search finds its minimum.
+// tmin < 0 extends the corridor backward past circle c1 (along the same tangent lines).
+function legExcess(p, c1, c2, tmin = 0) {
+  const dx = c2.x - c1.x, dy = c2.y - c1.y, dR = c2.r - c1.r;
+  if (dR > 0) tmin = Math.max(tmin, -.95 * c1.r / dR);          // keep radius positive
+  const f = t => Math.hypot(p.x - c1.x - t * dx, p.y - c1.y - t * dy) - (c1.r + t * dR);
+  let lo = tmin, hi = 1;
+  for (let i = 0; i < 40; i++) {
+    const a = lo + (hi - lo) / 3, b = hi - (hi - lo) / 3;
+    if (f(a) < f(b)) hi = b; else lo = a;
+  }
+  return f((lo + hi) / 2);
+}
+
+/* =====================================================================
+   5. CONTROL SYSTEM  (inputs: sensor data + route; outputs: two sail angle commands)
+   ===================================================================== */
+const Controller = {
+  gains: { kPsi: 1.6, kRate: 3.4, kInt: 17 },   // heading P, yaw-rate P, heading I (set from the UI)
+  keepOut: 50 * D2R,                          // sail keep-out half-angle about the apparent wind (set from the UI)
+  tackLimit: .2,                              // tack back toward the centreline when |cross-track error| exceeds this fraction of the local corridor width (50% = corridor boundary; set from the UI)
+  returnFrac: .4,                             // outside the corridor, aim this fraction (0-0.5) of the way from the along-track point to the waypoint (set from the UI)
+
+  reset() { Object.assign(this, { k: 0, lap: false, tack: 0, ih: 0, side: [1, 1], diff: 0, over: false, ret: false, turnDir: 0, prevPsiC: undefined, wa: null, waAng: 0, info: {} }); },
+
+  // Index of the waypoint the boat is heading for. It advances only when the boat has entered
+  // the circle at the end of the current segment (the waypoint circle).
+  advance(s, route) {
+    const { wps, loop } = route, n = wps.length;
+    for (let g = 0; g < n && this.k < n; g++) {
+      const T = wps[this.k];
+      if (Math.hypot(T.x - s.x, T.y - s.y) >= T.r) break;
+      this.k++;
+      this.ih = 0; this.ret = false;     // new waypoint triggered: clear the heading integral term and return mode
+      if (this.k >= n && loop) { this.k = 0; this.lap = true; }
+    }
+  },
+
+  // Direction (world axes) the APPARENT wind comes from, low-pass filtered (1.5 s) as a unit
+  // vector so it does not jump while the boat turns.
+  trackApparentWind(s, dt) {
+    const mx = (s.aw[0][0] + s.aw[1][0]) / 2, my = (s.aw[0][1] + s.aw[1][1]) / 2;   // mean air velocity relative to boat
+    const src = s.psi + Math.atan2(-my, -mx), vx = Math.cos(src), vy = Math.sin(src);
+    if (!this.wa) this.wa = { x: vx, y: vy };
+    else { const a = 1 - Math.exp(-dt / 1.5); this.wa.x += a * (vx - this.wa.x); this.wa.y += a * (vy - this.wa.y); }
+    this.waAng = Math.atan2(this.wa.y, this.wa.x);
+  },
+
+  // GUIDANCE: choose the course for this iteration. Returns { psiC, mode, e }.
+  //  1. Position along the current track gives the desired course:
+  //       inside the corridor  -> straight at the destination waypoint
+  //       outside the corridor -> at the centreline point a user-set fraction (0-50%) of the way from the
+  //                               boat's along-track point to the destination waypoint
+  //  2. If that course lies inside the sail keep-out sector about the apparent wind, use the edge
+  //     of the sector (a tack) instead: the edge closest to the desired course is chosen, and the boat
+  //     tacks as soon as its cross-track error exceeds the tack limit while heading away from the centreline
+  guidance(s, route) {
+    const { start, wps } = route, n = wps.length;
+    if (this.k >= n) { this.over = false; this.ret = false; this.lim = 0; return { psiC: s.psi, mode: 'hold', e: 0 }; }
+    const T = wps[this.k], F = this.k > 0 ? wps[this.k - 1] : (this.lap ? wps[n - 1] : start);
+    const dx = T.x - F.x, dy = T.y - F.y, L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L;
+    const al = (s.x - F.x) * ux + (s.y - F.y) * uy;              // along-track distance on the centreline
+    const e = ux * (s.y - F.y) - uy * (s.x - F.x);               // cross-track error (left +)
+    const width = 2 * (F.r + clamp(al / L, 0, 1) * (T.r - F.r));   // local corridor width (interpolated between end circles)
+    const lim = this.tackLimit * width;                           // cross-track error limit (m)
+    this.lim = lim; this.over = Math.abs(e) > lim;                // limit exceeded (also drives the boat colour)
+    // Return mode: entered when the limit is exceeded or the boat is outside the corridor, and left
+    // once the boat is back inside the corridor and within 80% of the limit.
+    if (this.over || legExcess(s, F, T) > 0) this.ret = true; else if (Math.abs(e) < .8 * lim) this.ret = false;
+    const out = this.ret;
+
+    let aim = T;
+    if (out) { const a0 = clamp(al, 0, L), a = a0 + this.returnFrac * (L - a0); aim = { x: F.x + ux * a, y: F.y + uy * a }; }
+    const psiDes = Math.atan2(aim.y - s.y, aim.x - s.x);
+
+    const ko = this.keepOut, wa = this.waAng;
+    if (Math.abs(wrap(psiDes - wa)) >= ko + (this.tack ? 5 * D2R : 0)) {     // 5 deg hysteresis once beating
+      this.tack = 0;
+      return { psiC: psiDes, mode: out ? 'returning' : 'direct', e };
+    }
+    const edge = [wrap(wa + ko), wrap(wa - ko)];                 // tack +1 -> edge[0], tack -1 -> edge[1]
+    // inward(h) > 0 when heading h moves the boat toward the centreline (reduces cross-track error)
+    const inward = h => -e * Math.sin(h - Math.atan2(dy, dx));
+    let tk = this.tack;
+    if (!tk) tk = this.over ? (inward(edge[0]) >= inward(edge[1]) ? 1 : -1)      // limit exceeded: always the edge that returns toward the corridor
+                            : (Math.abs(wrap(edge[0] - psiDes)) <= Math.abs(wrap(edge[1] - psiDes)) ? 1 : -1);   // otherwise the edge closest to the desired course
+    else {
+      // Tack early, before the boundary is reached: once the cross-track error exceeds tackLimit x local
+      // corridor width (interpolated between the two end circles) and the current tack still heads away
+      // from the centreline, switch to the other edge.
+      if (this.over && inward(edge[tk > 0 ? 0 : 1]) < 0) tk = -tk;
+    }
+    this.tack = tk;
+    return { psiC: edge[tk > 0 ? 0 : 1], mode: 'beating', e };
+  },
+
+  // SAIL TRIM in three steps. alpha = angle of attack of a sail to the apparent wind at its mast.
+  //  1. Start with both sails feathered into the relative wind (alpha = 0, no lift).
+  //  2. Move each sail to the alpha (either side) that gives the largest forward force on the hull.
+  //  3. If a yaw moment is required, adjust the sails DIFFERENTIALLY: each sail is moved from its
+  //     max-forward-force angle in the direction that adds torque where it is needed, by an amount
+  //     chosen to lose as little forward force as possible.
+  trim(s, Nc, hold) {
+    const flow = s.aw, beta = flow.map(([wx, wy]) => Math.atan2(wy, wx));
+    const wrench = (i, as) => sailWrench(P.sails[i], beta[i] - as, () => flow[i]);   // [Fx, Fy, N] for signed alpha
+    const theta = alphas => alphas.map((a, i) => wrap(beta[i] - a - Math.PI));       // sail angle in hull frame
+
+    // Step 1: feathered
+    if (hold) return theta([0, 0]);
+
+    // Step 2: forward-force maximum, searched outward from the feathered angle on both sides
+    const star = [0, 1].map(i => {
+      const F = [-Infinity, -Infinity], A = [0, 0];
+      [1, -1].forEach((sg, j) => {
+        for (let a = 0; a <= 90; a += 2) {
+          const fx = wrench(i, sg * a * D2R)[0];
+          if (fx > F[j]) { F[j] = fx; A[j] = sg * a * D2R; }
+        }
+      });
+      let j = this.side[i] > 0 ? 0 : 1; const o = 1 - j;                // hysteresis on which side the sail sits
+      if (F[o] > F[j] + .05 * Math.abs(F[j]) + 1) j = o;
+      this.side[i] = j ? -1 : 1;
+      return A[j];
+    });
+
+    // Step 3: differential adjustment, kept CONTINUOUS so small demand changes never make the sails jump.
+    // N0 = yaw moment with both sails at their max-forward-force angles. From that angle each sail can move
+    // either way along its own "arc" of angles, as long as its yaw moment keeps changing in the same
+    // direction (the arc ends at the stall peak). The extra moment needed (dN) is split equally; the share
+    // is limited to what each sail's arcs can deliver and any shortfall goes to the other sail. Each sail
+    // then takes the point on its arcs whose moment is closest to its share, which is the smallest departure
+    // from its max-forward-force angle that does the job.
+    const N0 = [wrench(0, star[0])[2], wrench(1, star[1])[2]], dN = Nc - N0[0] - N0[1];
+    const arcs = [0, 1].map(i => {
+      const pts = [[star[i], N0[i]]];
+      [1, -1].forEach(dir => {
+        let prev = N0[i], sgn = 0;
+        for (let d = 1; d <= 90; d++) {
+          const a = star[i] + dir * d * D2R;
+          if (Math.abs(a) > Math.PI / 2) break;
+          const n = wrench(i, a)[2], step = n - prev;
+          if (Math.abs(step) > 1e-6) { if (!sgn) sgn = Math.sign(step); else if (Math.sign(step) !== sgn) break; }
+          pts.push([a, n]); prev = n;
+        }
+      });
+      return pts;
+    });
+    const range = arcs.map((pts, i) => [Math.min(...pts.map(p => p[1])) - N0[i], Math.max(...pts.map(p => p[1])) - N0[i]]);
+    const lim = (i, x) => clamp(x, range[i][0], range[i][1]);
+    const want = [lim(0, dN / 2), lim(1, dN / 2)];
+    let left = dN - want[0] - want[1];
+    let w1 = lim(1, want[1] + left); left -= w1 - want[1]; want[1] = w1;
+    want[0] = lim(0, want[0] + left);
+    const alpha = arcs.map((pts, i) => {
+      const Ndes = N0[i] + want[i];
+      let best = Infinity, pick = star[i];
+      pts.forEach(([a, n]) => { const c = Math.abs(n - Ndes) + 1e-3 * Math.abs(a - star[i]); if (c < best) { best = c; pick = a; } });
+      return pick;
+    });
+    this.diff = (this.side[0] * (alpha[0] - star[0]) - this.side[1] * (alpha[1] - star[1])) / 2;   // for display
+    return theta(alpha);
+  },
+
+  // One control update: returns [theta_fore, theta_aft]
+  update(s, route, t, dt) {
+    const g = this.gains;
+    if (this.k >= route.wps.length && route.loop && route.wps.length) { this.k = 0; this.lap = true; }
+    this.trackApparentWind(s, dt);
+    this.advance(s, route);
+    const G = this.guidance(s, route);
+
+    // Heading PI cascade: heading error -> yaw-rate command -> yaw-moment command
+    // Heading error; when the target is almost directly behind (|error| > 150 deg) keep turning the same way
+    // as before, so the sign of the error cannot flip back and forth and stop the turn.
+    let err = wrap(G.psiC - s.psi);
+    if (Math.abs(err) > 150 * D2R && this.turnDir) err = this.turnDir * Math.abs(err); else this.turnDir = Math.sign(err);
+    const rC = clamp(g.kPsi * err, -.4, .4);
+    // Integral action trims steady offsets (e.g. weather helm) and adds extra turning moment when a large error
+    // persists. It is discarded whenever the commanded course jumps (new tack, mode change, new waypoint), so a
+    // value wound up during one turn cannot cancel the proportional demand for the next, opposite turn.
+    if (this.prevPsiC !== undefined && Math.abs(wrap(G.psiC - this.prevPsiC)) > 20 * D2R) this.ih = 0;
+    this.prevPsiC = G.psiC;
+    this.ih = clamp(this.ih + g.kInt * err * dt, -300, 300);
+    const Nc = P.Iz * g.kRate * (rC - s.r) + this.ih;
+
+    const cmd = this.trim(s, Nc, G.mode === 'hold');
+    this.info = { mode: G.mode, e: G.e, k: this.k, n: route.wps.length, tack: this.tack, diff: this.diff, over: this.over, lim: this.lim, err };
+    return cmd;
+  }
+};
+
+/* =====================================================================
+   6. DISPLAY AND USER INTERFACE
+   ===================================================================== */
+const cv = document.getElementById('cv'), cx = cv.getContext('2d'), $ = id => document.getElementById(id);
+const WORLD_W = 240, WORLD_H = 150, DEF_R = 10;        // metres; default circle radius = 10 m (20 m diameter, i.e. a 20 m wide corridor)
+const route = {
+  start: { x: 20, y: 20, r: DEF_R },
+  wps: [{ x: 45, y: 100, r: DEF_R }, { x: 130, y: 45, r: DEF_R }, { x: 205, y: 120, r: DEF_R }, { x: 110, y: 130, r: DEF_R }],
+  loop: false
+};
+const boat = new Boat(), wind = { wd: 0, ws: 6, wf: 0, vx: 0, vy: 0 }, trail = [];
+let running = false, sel = -1, drag = null, cmd = [0, 0], acc = 0, lastTs = 0;
+Controller.reset();
+
+// ---- controls ----
+const DEF_GAINS = { kp: 1.6, kr: 3.4, ki: 17 };
+function readControls() {
+  wind.wd = +$('wd').value; wind.ws = +$('ws').value; wind.wf = (90 - wind.wd) * D2R;   // compass "from" -> math angle
+  wind.vx = -wind.ws * Math.cos(wind.wf); wind.vy = -wind.ws * Math.sin(wind.wf);       // wind velocity vector (blowing toward)
+  Controller.gains = { kPsi: +$('kp').value, kRate: +$('kr').value, kInt: +$('ki').value };
+  Controller.keepOut = +$('ko').value * D2R; $('kov').textContent = $('ko').value + '°';
+  Controller.tackLimit = +$('tl').value / 100; $('tlv').textContent = $('tl').value + '% of width';
+  Controller.returnFrac = +$('rf').value / 100; $('rfv').textContent = $('rf').value + '% to waypoint';
+  P.sailRate = +$('rl').value * D2R; route.loop = $('lp').checked;
+  $('wdv').textContent = wind.wd + '°'; $('wsv').textContent = wind.ws + ' m/s';
+  $('kpv').textContent = $('kp').value; $('krv').textContent = $('kr').value; $('kiv').textContent = $('ki').value;
+  $('rlv').textContent = $('rl').value + ' °/s';
+}
+['wd', 'ws', 'ko', 'tl', 'rf', 'kp', 'kr', 'ki', 'rl', 'lp'].forEach(id => $(id).addEventListener('input', readControls));
+readControls();
+$('kdef').onclick = () => { $('kp').value = DEF_GAINS.kp; $('kr').value = DEF_GAINS.kr; $('ki').value = DEF_GAINS.ki; readControls(); };
+$('run').onclick = () => { running = !running; $('run').textContent = running ? 'Stop' : 'Start'; };
+$('rst').onclick = () => { boat.reset(); Controller.reset(); trail.length = 0; cmd = [0, 0]; };
+function deleteWaypoint(i) { if (i < 0) return; route.wps.splice(i, 1); if (i < Controller.k) Controller.k--; sel = -1; }
+$('del').onclick = () => deleteWaypoint(sel);
+$('clr').onclick = () => { route.wps = []; sel = -1; Controller.k = 0; };
+addEventListener('keydown', e => { if (e.key === 'Delete' || e.key === 'Backspace') deleteWaypoint(sel); });
+
+// ---- waypoint editing: pointer -> world coordinates, hit tests ----
+const pxPerM = () => cv.getBoundingClientRect().width / WORLD_W;
+function toWorld(e) {
+  const r = cv.getBoundingClientRect(), k = r.width / WORLD_W;
+  return { x: (e.clientX - r.left) / k, y: (r.height - (e.clientY - r.top)) / k };
+}
+const hitCentre = p => route.wps.findIndex(w => Math.hypot(w.x - p.x, w.y - p.y) * pxPerM() < 12);
+const hitRing = p => route.wps.findIndex(w => Math.abs(Math.hypot(w.x - p.x, w.y - p.y) - w.r) * pxPerM() < 8);
+cv.addEventListener('pointerdown', e => {
+  if (e.button) return;
+  const p = toWorld(e); let i = hitCentre(p);
+  if (i >= 0) drag = { i, kind: 'move' };
+  else if ((i = hitRing(p)) >= 0) drag = { i, kind: 'radius' };
+  else { route.wps.push({ x: p.x, y: p.y, r: DEF_R }); i = route.wps.length - 1; drag = { i, kind: 'move' }; }
+  sel = i; cv.setPointerCapture(e.pointerId);
+});
+cv.addEventListener('pointermove', e => {
+  if (!drag) return;
+  const p = toWorld(e), w = route.wps[drag.i];
+  if (drag.kind === 'move') { w.x = clamp(p.x, 0, WORLD_W); w.y = clamp(p.y, 0, WORLD_H); }
+  else w.r = clamp(Math.hypot(p.x - w.x, p.y - w.y), 8, 100);          // drag the circle edge to set corridor half-width
+});
+cv.addEventListener('pointerup', () => drag = null);
+cv.addEventListener('contextmenu', e => { e.preventDefault(); deleteWaypoint(hitCentre(toWorld(e))); });
+
+// ---- drawing ----
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+// Fill the hull of two circles: both circles plus the quadrilateral between external tangent points
+function fillLeg(c1, c2, X, Y, k) {
+  const dx = c2.x - c1.x, dy = c2.y - c1.y, d = Math.hypot(dx, dy);
+  const circle = c => { cx.beginPath(); cx.arc(X(c.x), Y(c.y), c.r * k, 0, 7); cx.fill(); };
+  circle(c1); circle(c2);
+  if (d <= Math.abs(c1.r - c2.r) + 1e-6) return;
+  const ux = dx / d, uy = dy / d, kk = (c1.r - c2.r) / d, s = Math.sqrt(1 - kk * kk);   // tangent normals: n.u = (r1-r2)/d
+  const na = [kk * ux - s * uy, kk * uy + s * ux], nb = [kk * ux + s * uy, kk * uy - s * ux];
+  cx.beginPath();
+  cx.moveTo(X(c1.x + c1.r * na[0]), Y(c1.y + c1.r * na[1]));
+  cx.lineTo(X(c2.x + c2.r * na[0]), Y(c2.y + c2.r * na[1]));
+  cx.lineTo(X(c2.x + c2.r * nb[0]), Y(c2.y + c2.r * nb[1]));
+  cx.lineTo(X(c1.x + c1.r * nb[0]), Y(c1.y + c1.r * nb[1]));
+  cx.closePath(); cx.fill();
+}
+function draw() {
+  const dpr = devicePixelRatio, w = Math.round(cv.clientWidth * dpr);
+  if (cv.width !== w) { cv.width = w; cv.height = Math.round(w * WORLD_H / WORLD_W); }
+  const k = cv.width / WORLD_W, H = cv.height, X = x => x * k, Y = y => H - y * k;
+  cx.fillStyle = css('--water'); cx.fillRect(0, 0, cv.width, H);
+
+  // corridors (opaque fill, so overlaps do not darken)
+  const pts = [route.start, ...route.wps];
+  cx.fillStyle = css('--corr');
+  for (let i = 1; i < pts.length; i++) fillLeg(pts[i-1], pts[i], X, Y, k);
+
+  // grid
+  cx.strokeStyle = css('--grid'); cx.lineWidth = 1; cx.fillStyle = css('--mut'); cx.font = `${11 * dpr}px sans-serif`;
+  for (let g = 0; g <= WORLD_W; g += 20) {
+    cx.beginPath(); cx.moveTo(X(g), 0); cx.lineTo(X(g), H); cx.stroke();
+    if (g <= WORLD_H) { cx.beginPath(); cx.moveTo(0, Y(g)); cx.lineTo(cv.width, Y(g)); cx.stroke(); }
+    if (g) { cx.fillText(g, X(g) + 3, H - 4); if (g <= WORLD_H) cx.fillText(g, 3, Y(g) - 3); }
+  }
+  // centrelines
+  cx.strokeStyle = css('--acc'); cx.setLineDash([6, 6]); cx.beginPath();
+  pts.forEach((p, i) => i ? cx.lineTo(X(p.x), Y(p.y)) : cx.moveTo(X(p.x), Y(p.y))); cx.stroke(); cx.setLineDash([]);
+  // trail
+  cx.strokeStyle = css('--hull'); cx.globalAlpha = .45; cx.lineWidth = 1.5; cx.beginPath();
+  trail.forEach((p, i) => i ? cx.lineTo(X(p[0]), Y(p[1])) : cx.moveTo(X(p[0]), Y(p[1]))); cx.stroke(); cx.globalAlpha = 1;
+  // waypoint circles, centres, radius handles, width labels
+  cx.font = `bold ${12 * dpr}px sans-serif`;
+  route.wps.forEach((p, i) => {
+    cx.beginPath(); cx.arc(X(p.x), Y(p.y), p.r * k, 0, 7);
+    cx.strokeStyle = css('--wp'); cx.lineWidth = (i === sel ? 3 : 1.5) * dpr / 1.5; cx.stroke();
+    cx.beginPath(); cx.arc(X(p.x + p.r), Y(p.y), 4 * dpr, 0, 7); cx.fillStyle = css('--wp'); cx.fill();          // radius handle
+    cx.beginPath(); cx.arc(X(p.x), Y(p.y), 5 * dpr, 0, 7);
+    cx.fillStyle = i === Controller.k ? css('--wp') : css('--card'); cx.fill(); cx.stroke();
+    cx.fillStyle = css('--fg'); cx.fillText(`${i + 1}  (${(2 * p.r).toFixed(0)} m)`, X(p.x) + 8 * dpr, Y(p.y) - 8 * dpr);
+  });
+  drawBoat(k, X, Y);
+  drawWind(dpr, H);
+  updateHud();
+}
+function drawBoat(k, X, Y) {      // drawn in body axes, scaled 4x; y flipped for the screen
+  cx.save(); cx.translate(X(boat.x), Y(boat.y)); cx.scale(k * 4, -k * 4); cx.rotate(boat.psi);
+  const col = css(Controller.info.over ? '--bad' : '--ok');      // red when the cross-track limit is exceeded, green otherwise
+  cx.fillStyle = col; cx.strokeStyle = col; cx.lineWidth = .14; cx.beginPath();
+  [[2, 0], [.8, .6], [-1.6, .55], [-2, .3], [-2, -.3], [-1.6, -.55], [.8, -.6]].forEach((p, i) => i ? cx.lineTo(...p) : cx.moveTo(...p));
+  cx.closePath(); cx.globalAlpha = .3; cx.fill(); cx.globalAlpha = 1; cx.stroke();
+  P.sails.forEach((m, i) => {           // sail line from leading edge (mast - 0.35c) to trailing edge (mast + 0.65c)
+    const g = boat.th[i] + Math.PI, dx = Math.cos(g), dy = Math.sin(g), c = m.chord;
+    cx.strokeStyle = css('--sail'); cx.lineWidth = .16; cx.beginPath();
+    cx.moveTo(m.x - .35 * c * dx, -.35 * c * dy); cx.lineTo(m.x + .65 * c * dx, .65 * c * dy); cx.stroke();
+    cx.fillStyle = css('--wp'); cx.beginPath(); cx.arc(m.x, 0, .12, 0, 7); cx.fill();
+  });
+  cx.restore();
+}
+function drawWind(dpr, H) {           // arrow points the way the wind blows (north up)
+  const L = 18 + wind.ws * 2.5;
+  cx.save(); cx.translate(58 * dpr, 58 * dpr); cx.scale(dpr, dpr); cx.rotate(Math.atan2(-wind.vy, wind.vx));
+  cx.strokeStyle = cx.fillStyle = css('--acc'); cx.lineWidth = 3;
+  cx.beginPath(); cx.moveTo(-L, 0); cx.lineTo(L, 0); cx.stroke();
+  cx.beginPath(); cx.moveTo(L + 9, 0); cx.lineTo(L - 3, -6); cx.lineTo(L - 3, 6); cx.fill(); cx.restore();
+  cx.fillStyle = css('--fg'); cx.font = `${12 * dpr}px sans-serif`;
+  cx.fillText(`wind ${wind.ws} m/s from ${wind.wd}° (north up)`, 10 * dpr, H - 10 * dpr);
+}
+function updateHud() {
+  const i = Controller.info, compass = r => (((90 - r * R2D) % 360) + 360) % 360, f = (v, d = 0) => v.toFixed(d);
+  const selW = route.wps[sel];
+  $('hud').textContent =
+`time   ${f(boat.t)} s
+pos    ${f(boat.x)}, ${f(boat.y)} m
+speed  ${f(boat.u, 2)} m/s  sway ${f(boat.v, 2)}
+hdg    ${f(compass(boat.psi))}°  rate ${f(boat.r * R2D, 1)}°/s
+sails  fore ${f(boat.th[0] * R2D)}°  aft ${f(boat.th[1] * R2D)}°
+diff   ${i.diff === undefined ? '-' : f(i.diff * R2D) + '° differential'}
+waypt  ${Math.min((i.k || 0) + 1, i.n || 0)}/${i.n || 0}
+mode   ${i.mode || '-'}
+CTE    ${f(Math.abs(i.e || 0), 1)} m (limit ${f(i.lim || 0, 1)} m)
+sel    ${selW ? 'WP' + (sel + 1) + ' width ' + f(2 * selW.r) + ' m' : '-'}`;
+}
+
+// ---- main loop: fixed 50 Hz physics + control, drawing every animation frame ----
+function frame(ts) {
+  const dt = Math.min((ts - lastTs) / 1000, .1); lastTs = ts;
+  if (running) {
+    acc += dt * $('sp').value;
+    const h = .02;
+    while (acc >= h) {
+      cmd = Controller.update(boat.sense(wind), route, boat.t, h);   // controller sees sensors only
+      boat.step(h, cmd, wind);                                       // dynamics sees commands only
+      acc -= h;
+    }
+    const last = trail[trail.length - 1];
+    if (!last || Math.hypot(boat.x - last[0], boat.y - last[1]) > 1.5) { trail.push([boat.x, boat.y]); if (trail.length > 1500) trail.shift(); }
+  }
+  draw(); requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script></body></html>

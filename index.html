@@ -3,9 +3,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Twin-sail sailboat simulation</title>
 <style>
-:root{--bg:#f3f1ec;--fg:#16232e;--mut:#5d6b76;--card:#fbfaf7;--line:#cfd3d4;--water:#cfe3ea;--grid:#b9d2da;--corr:#e3f0f3;--acc:#0b6e8f;--wp:#c2410c;--hull:#243342;--sail:#fffdf5;--ok:#15803d;--bad:#d62828;--beat:#2563eb;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e161d;--fg:#e4ebef;--mut:#93a3ad;--card:#16222b;--line:#2c3b46;--water:#0f2a35;--grid:#1b4150;--corr:#1a4657;--acc:#4cc2e6;--wp:#fb923c;--hull:#c9d6df;--sail:#f5f1e4;--ok:#34d399;--bad:#ff6b6b;--beat:#60a5fa;color-scheme:dark}}
-:root[data-theme="dark"]{--bg:#0e161d;--fg:#e4ebef;--mut:#93a3ad;--card:#16222b;--line:#2c3b46;--water:#0f2a35;--grid:#1b4150;--corr:#1a4657;--acc:#4cc2e6;--wp:#fb923c;--hull:#c9d6df;--sail:#f5f1e4;--ok:#34d399;--bad:#ff6b6b;--beat:#60a5fa;color-scheme:dark}
+:root{--bg:#f3f1ec;--fg:#16232e;--mut:#5d6b76;--card:#fbfaf7;--line:#cfd3d4;--water:#cfe3ea;--grid:#b9d2da;--corr:#e3f0f3;--acc:#0b6e8f;--wp:#c2410c;--hull:#243342;--sail:#fffdf5;--ok:#15803d;--bad:#d62828;--beat:#2563eb;--gybe:#d97706;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e161d;--fg:#e4ebef;--mut:#93a3ad;--card:#16222b;--line:#2c3b46;--water:#0f2a35;--grid:#1b4150;--corr:#1a4657;--acc:#4cc2e6;--wp:#fb923c;--hull:#c9d6df;--sail:#f5f1e4;--ok:#34d399;--bad:#ff6b6b;--beat:#60a5fa;--gybe:#fbbf24;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0e161d;--fg:#e4ebef;--mut:#93a3ad;--card:#16222b;--line:#2c3b46;--water:#0f2a35;--grid:#1b4150;--corr:#1a4657;--acc:#4cc2e6;--wp:#fb923c;--hull:#c9d6df;--sail:#f5f1e4;--ok:#34d399;--bad:#ff6b6b;--beat:#60a5fa;--gybe:#fbbf24;color-scheme:dark}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 "Avenir Next","Segoe UI",system-ui,sans-serif}
 main{max-width:1200px;margin:0 auto;padding:14px;display:grid;gap:14px;grid-template-columns:minmax(0,1fr) 310px}
@@ -24,7 +24,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 #hud{font:12.5px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre;margin:0}
 </style></head><body><main>
 <section><h1>Twin-sail sailboat</h1>
-<p class="s">Click water: add waypoint · drag water: pan · wheel or pinch: zoom · double-click: reset view · drag centre: move · drag circle edge: set corridor width · right-click or Delete: remove. Boat drawn 4× actual size. Trail colour: green = direct, red = returning (outside corridor), blue = beating. White arrow: current course command.</p>
+<p class="s">Click water: add waypoint · drag water: pan · wheel or pinch: zoom · double-click: reset view · drag centre: move · drag circle edge: set corridor width · right-click or Delete: remove. Boat drawn 4× actual size. Trail colour: green = direct, red = returning (outside corridor), blue = beating, amber = gybing. White arrow: current course command.</p>
 <div class="row" style="margin-bottom:8px"><button id="del">Delete selected</button><button id="clr">Clear all</button></div>
 <canvas id="cv"></canvas></section>
 <aside class="panel">
@@ -35,14 +35,15 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 <label><span>Wind from <b id="wdv"></b></span><input id="wd" type="range" min="0" max="359" value="0"></label>
 <label><span>Wind speed <b id="wsv"></b></span><input id="ws" type="range" min="0" max="15" step=".5" value="6"></label>
 <h2>Controller tuning</h2>
-<label><span>Sail keep-out angle <b id="kov"></b></span><input id="ko" type="range" min="15" max="60" step="1" value="60"></label>
-<label><span>Return limit <b id="rtv"></b></span><input id="rt" type="range" min="0" max="100" step="1" value="40"></label>
+<label><span>Upwind keep-out angle <b id="kov"></b></span><input id="ko" type="range" min="15" max="60" step="1" value="50"></label>
+<label><span>Downwind keep-out angle <b id="kdv"></b></span><input id="kd" type="range" min="0" max="45" step="1" value="15"></label>
+<label><span>Return limit <b id="rtv"></b></span><input id="rt" type="range" min="0" max="100" step="1" value="70"></label>
 <label><span>Heading P gain <b id="kpv"></b></span><input id="kp" type="range" min=".2" max="3" step=".05" value="1.6"></label>
 <label><span>Yaw-rate P gain <b id="krv"></b></span><input id="kr" type="range" min=".5" max="6" step=".1" value="3.4"></label>
 <label><span>Heading I gain <b id="kiv"></b></span><input id="ki" type="range" min="0" max="40" step="1" value="17"></label>
 <div class="row"><button id="kdef">Default gains</button></div>
 <h2>Sail actuator</h2>
-<label><span>Sail rate limit <b id="rlv"></b></span><input id="rl" type="range" min="0" max="360" step="1" value="90"></label>
+<label><span>Sail rate limit <b id="rlv"></b></span><input id="rl" type="range" min="0" max="360" step="1" value="180"></label>
 <pre id="hud"></pre></aside></main>
 <script>
 /* =====================================================================
@@ -131,7 +132,7 @@ const P = {
   mu: 290, mv: 500, Iz: 420,              // surge / sway mass incl. added mass, yaw inertia
   yawDamp: 25,                            // N*m per (rad/s) per (m/s) of boat speed: viscous hull yaw damping from the wetted hull and keel
   rhoA: 1.225, rhoW: 1000,
-  sailRate: 90 * D2R, sailMax: Math.PI,   // actuator rate limit (user adjustable, 0-360 deg/s, default 90); wing sails rotate continuously through 360 deg, so no angle limit (|theta| <= pi is just the wrapped range)
+  sailRate: 180 * D2R, sailMax: Math.PI,  // actuator rate limit (user adjustable, 0-360 deg/s, default 180); wing sails rotate continuously through 360 deg, so no angle limit (|theta| <= pi is just the wrapped range)
   // Sail span = sqrt(S*AR) = 4.5 m (longer than the 4 m hull), chord = sqrt(S/AR) = 1.5 m, area 6.75 m^2 each
   // Masts sit half a chord (0.75 m) in from the bow and stern of the 4 m hull: x = +-(2.0 - 0.75) = +-1.25 m.
   // A single hull/keel foil sits at the hull midpoint, so it adds sideways resistance but no yaw damping arm.
@@ -140,6 +141,9 @@ const P = {
   hull:  [{ x: 0, S: 2.0, AR: 1.5, cdPar: .02 }]     // hull/keel (water foil) at midpoint
 };
 [...P.sails, ...P.hull].forEach(f => { f.chord = Math.sqrt(f.S / f.AR); f.tab = buildFoilTable(f.AR); });
+// Angle of attack of maximum lift for each sail (from its coefficient table, searched below 90 deg). The controller never
+// commands a sail past it, in either direction (the section is symmetric, so the limit is the same on both sides).
+P.sails.forEach(f => { let b = 0; for (let a = 1; a <= 90; a++) if (f.tab.cl[a] > f.tab.cl[b]) b = a; f.aStall = b * D2R; });
 
 // Sail wrench about the CG. The aerodynamic centre (25% chord) is 0.1 chord ahead of the mast
 // (mast at 35% chord), so the force acts there; the section moment is added to the yaw moment.
@@ -227,10 +231,11 @@ function legExcess(p, c1, c2, tmin = 0) {
    ===================================================================== */
 const Controller = {
   gains: { kPsi: 1.6, kRate: 3.4, kInt: 17 },   // heading P, yaw-rate P, heading I (set from the UI)
-  keepOut: 60 * D2R,                          // sail keep-out half-angle about the apparent wind (set from the UI)
-  returnLimit: .4,                            // return mode starts/ends at this fraction of the corridor half-width (set from the UI)
+  keepOut: 50 * D2R,                          // upwind keep-out half-angle about the apparent wind (set from the UI)
+  keepOutDown: 15 * D2R,                      // downwind keep-out half-angle about the direction the wind blows toward; 0 = off (set from the UI)
+  returnLimit: .7,                            // return mode starts/ends at this fraction of the corridor half-width (set from the UI)
 
-  reset() { Object.assign(this, { k: 0, lap: false, tack: 0, ih: 0, side: [1, 1], diff: 0, over: false, ret: false, wasOut: false, eSide: 0, stuckT: 0, aim: null, turnDir: 0, prevPsiC: undefined, held: null, heldKey: '', wa: null, waAng: 0, info: {} }); },
+  reset() { Object.assign(this, { k: 0, lap: false, tack: 0, ih: 0, side: [1, 1], diff: 0, over: false, ret: false, wasOut: false, eSide: 0, sector: 0, stuckT: 0, aBrake: .5, aim: null, turnDir: 0, prevPsiC: undefined, held: null, heldKey: '', wa: null, waAng: 0, info: {} }); },
 
   // Index of the waypoint the boat is heading for. It advances when EITHER
   //  (a) the boat has entered the destination waypoint's circle, OR
@@ -294,14 +299,21 @@ const Controller = {
     this.aim = aim;                                              // remembered so the display can draw it
     const psiDes = Math.atan2(aim.y - s.y, aim.x - s.x);
 
-    const ko = this.keepOut, wa = this.waAng;
-    // Desired course is outside the keep-out sector: sail it directly. Exception: while on a tack inside the corridor the
-    // tack is held until a boundary is reached (or the waypoint changes), even if the sector would now allow a more direct course.
-    if (Math.abs(wrap(psiDes - wa)) >= ko && !(this.tack && !out)) {
-      this.tack = 0;
+    const ko = this.keepOut, kd = this.keepOutDown, wa = this.waAng, wdn = wa + Math.PI;
+    // Two keep-out sectors: upwind (about the apparent wind direction) and downwind (about straight downwind, so the boat
+    // gybes instead of running dead downwind). sector: 1 = desired course inside the upwind sector, 2 = inside the downwind one.
+    let sector = Math.abs(wrap(psiDes - wa)) < ko ? 1 : (kd > 0 && Math.abs(wrap(psiDes - wdn)) < kd ? 2 : 0);
+    // Desired course is outside both sectors: sail it directly. Exception: while on a tack or gybe inside the corridor it is
+    // held until a boundary is reached (or the waypoint changes), even if the sector would now allow a more direct course.
+    if (sector === 0 && this.tack && !out) sector = this.sector;
+    if (sector === 0) {
+      this.tack = 0; this.sector = 0;
       return { psiC: psiDes, mode: out ? 'returning' : 'direct', e, out };
     }
-    const edge = [wrap(wa + ko), wrap(wa - ko)];                 // tack +1 -> edge[0], tack -1 -> edge[1]
+    if (sector !== this.sector) this.tack = 0;                  // moving between the upwind and downwind sectors: choose again
+    this.sector = sector;
+    const centre = sector === 1 ? wa : wdn, half = sector === 1 ? ko : kd;
+    const edge = [wrap(centre + half), wrap(centre - half)];    // tack +1 -> edge[0], tack -1 -> edge[1]
     // inward(h) > 0 when heading h moves the boat toward the centreline (reduces the cross-track error)
     const inward = h => -e * Math.sin(h - Math.atan2(dy, dx));
     let tk = this.tack;
@@ -310,7 +322,7 @@ const Controller = {
                : (Math.abs(wrap(edge[0] - s.psi)) <= Math.abs(wrap(edge[1] - s.psi)) ? 1 : -1);   // inside: smallest course change
     }
     this.tack = tk;
-    return { psiC: edge[tk > 0 ? 0 : 1], mode: 'beating', e, out };
+    return { psiC: edge[tk > 0 ? 0 : 1], mode: sector === 1 ? 'beating' : 'gybing', e, out };
   },
 
   // GUIDANCE with event-driven course corrections. candidateCourse() is evaluated every step, but its course is only
@@ -318,16 +330,23 @@ const Controller = {
   //   - a new destination waypoint,
   //   - the boat crosses the cross-track limit or the corridor boundary, in either direction,
   //   - the boat crosses the corridor centreline (re-target, to keep the track nearer the middle of the corridor),
-  //   - the desired course enters or leaves the wind keep-out sector (mode or tack changes),
+  //   - the desired course enters or leaves a wind keep-out sector (mode or tack changes),
   // Every such event also clears the heading integral. Inside the corridor the course is held between events; while
   // in return mode (outside) it is NOT held: it is recomputed every step until the boat is back inside.
+  // Keep-out sectors are the exception to "new aim points only at events": they are respected at ALL times. If the held course
+  // lies inside either sector (the wind has moved onto it), a legal course is adopted immediately. That correction is not a
+  // navigation event, so it does not clear the heading integral.
   guidance(s, route, dt) {
     const c = this.candidateCourse(s, route, dt), h = this.held;
     if (Math.abs(c.e) > .25) this.eSide = Math.sign(c.e);         // side of the centreline; the 0.25 m deadband stops chatter when running along it
     const key = [this.k, this.over, c.out, c.mode, this.tack, this.eSide].join();   // a change of eSide is a centreline crossing
     const event = !h || key !== this.heldKey;
     if (event) this.ih = 0;                                      // aim point / control-mode transition: clear the heading integral
-    if (event || c.out || c.mode === 'hold') { this.held = { psiC: c.psiC, mode: c.mode }; this.heldKey = key; }
+    const eps = 1e-6, wa = this.waAng;
+    const violation = !!h && c.mode !== 'hold' &&                // the held course is inside the upwind or the downwind keep-out sector
+      (Math.abs(wrap(h.psiC - wa)) < this.keepOut - eps ||
+       (this.keepOutDown > 0 && Math.abs(wrap(h.psiC - wa - Math.PI)) < this.keepOutDown - eps));
+    if (event || c.out || c.mode === 'hold' || violation) { this.held = { psiC: c.psiC, mode: c.mode }; this.heldKey = key; }
     return { psiC: this.held.psiC, mode: this.held.mode, e: c.e };
   },
 
@@ -337,7 +356,7 @@ const Controller = {
   //  3. If a yaw moment is required, adjust the sails DIFFERENTIALLY: each sail is moved from its
   //     max-forward-force angle in the direction that adds torque where it is needed, by an amount
   //     chosen to lose as little forward force as possible.
-  trim(s, Nc, hold, wStuck = 0) {
+  trim(s, Nc, hold) {
     const flow = s.aw, beta = flow.map(([wx, wy]) => Math.atan2(wy, wx));
     const wrench = (i, as) => sailWrench(P.sails[i], beta[i] - as, () => flow[i]);   // [Fx, Fy, N] for signed alpha
     const theta = alphas => alphas.map((a, i) => wrap(beta[i] - a - Math.PI));       // sail angle in hull frame
@@ -349,9 +368,11 @@ const Controller = {
     const star = [0, 1].map(i => {
       const F = [-Infinity, -Infinity], A = [0, 0];
       [1, -1].forEach((sg, j) => {
-        for (let a = 0; a <= 90; a += 2) {
-          const fx = wrench(i, sg * a * D2R)[0];
-          if (fx > F[j]) { F[j] = fx; A[j] = sg * a * D2R; }
+        const aMax = P.sails[i].aStall * R2D;                          // never beyond the angle of attack of maximum lift
+        for (let a = 0; ; a += 2) {
+          const aa = Math.min(a, aMax), fx = wrench(i, sg * aa * D2R)[0];
+          if (fx > F[j]) { F[j] = fx; A[j] = sg * aa * D2R; }
+          if (a >= aMax) break;
         }
       });
       let j = this.side[i] > 0 ? 0 : 1; const o = 1 - j;                // hysteresis on which side the sail sits
@@ -367,6 +388,21 @@ const Controller = {
     // is limited to what each sail's arcs can deliver and any shortfall goes to the other sail. Each sail
     // then takes the point on its arcs whose moment is closest to its share, which is the smallest departure
     // from its max-forward-force angle that does the job.
+    // Combined-thrust constraint: wherever the pair can give positive forward force at all (not when heading into the wind),
+    // the TOTAL forward force of the two sails is never negative. One sail may be trimmed to negative thrust, to help the
+    // turn, as long as the other sail's thrust more than makes up for it. Each sail's angle of attack is also limited to the
+    // angle of maximum lift. Per-sail tests (the arcs, the capability search) assume the other sail is at its max-thrust angle;
+    // the final pair of angles is then backed off toward the max-thrust angles, continuously, until the combined thrust is >= 0.
+    const FxS = [0, 1].map(i => wrench(i, star[i])[0]);
+    const lockT = FxS[0] + FxS[1] > 0;
+    const ok = (i, a) => Math.abs(a) <= P.sails[i].aStall + 1e-9 && (!lockT || wrench(i, a)[0] + FxS[1 - i] >= 0);
+    const totalOK = al => !lockT || wrench(0, al[0])[0] + wrench(1, al[1])[0] >= 0;
+    const backoff = (from, to) => {
+      if (totalOK(to)) return to;
+      let lo = 0, hi = 1;
+      for (let k = 0; k < 14; k++) { const m = (lo + hi) / 2; if (totalOK(from.map((a, i) => a + m * (to[i] - a)))) lo = m; else hi = m; }
+      return from.map((a, i) => a + lo * (to[i] - a));
+    };
     const N0 = [wrench(0, star[0])[2], wrench(1, star[1])[2]], dN = Nc - N0[0] - N0[1];
     const arcs = [0, 1].map(i => {
       const pts = [[star[i], N0[i]]];
@@ -374,7 +410,7 @@ const Controller = {
         let prev = N0[i], sgn = 0;
         for (let d = 1; d <= 90; d++) {
           const a = star[i] + dir * d * D2R;
-          if (Math.abs(a) > Math.PI / 2) break;
+          if (Math.abs(a) > Math.PI / 2 || !ok(i, a)) break;
           const n = wrench(i, a)[2], step = n - prev;
           if (Math.abs(step) > 1e-6) { if (!sgn) sgn = Math.sign(step); else if (Math.sign(step) !== sgn) break; }
           pts.push([a, n]); prev = n;
@@ -388,22 +424,38 @@ const Controller = {
     let left = dN - want[0] - want[1];
     let w1 = lim(1, want[1] + left); left -= w1 - want[1]; want[1] = w1;
     want[0] = lim(0, want[0] + left);
-    const alpha = arcs.map((pts, i) => {
+    let alpha = backoff(star, arcs.map((pts, i) => {
       const Ndes = N0[i] + want[i];
       let best = Infinity, pick = star[i];
       pts.forEach(([a, n]) => { const c = Math.abs(n - Ndes) + 1e-3 * Math.abs(a - star[i]); if (c < best) { best = c; pick = a; } });
       return pick;
-    });
-    // Unstick blend (see update()): toward each sail's angle of largest yaw moment in the needed direction
-    if (wStuck > 0) {
-      for (let i = 0; i < 2; i++) {
-        let bestA = alpha[i], bestN = dN > 0 ? -Infinity : Infinity;
-        for (let d = -90; d <= 90; d += 2) {
-          const n = wrench(i, d * D2R)[2];
-          if (dN > 0 ? n > bestN : n < bestN) { bestN = n; bestA = d * D2R; }
-        }
-        alpha[i] += wStuck * (bestA - alpha[i]);
+    }));
+    // Turning capability: the largest yaw moment each sail can give in either direction, and the angle that gives it.
+    // The braking estimate aBrake (rad/s^2) is 70% of the smaller of the two total available moments divided by Iz.
+    const ext = [0, 1].map(i => {
+      const nS = wrench(i, star[i])[2];
+      let lo = nS, hi = nS, aLo = star[i], aHi = star[i];           // the max-thrust angle itself is always allowed
+      for (let d = -90; d <= 90; d += 2) {
+        if (!ok(i, d * D2R)) continue;
+        const n = wrench(i, d * D2R)[2];
+        if (n < lo) { lo = n; aLo = d * D2R; }
+        if (n > hi) { hi = n; aHi = d * D2R; }
       }
+      return { lo, hi, aLo, aHi };
+    });
+    this.aBrake = clamp(.7 * Math.min(ext[0].hi + ext[1].hi, -(ext[0].lo + ext[1].lo)) / P.Iz, .05, 20);
+    // Turn assist, continuous: the angles above come from arcs that keep the sails near their maximum-thrust angles. If they
+    // cannot supply the whole demanded moment, each sail moves toward its angle of largest yaw moment in the needed direction
+    // by the fraction of the missing moment that the extremes can still add, so the thrust given up grows smoothly with the
+    // shortfall. The assist is faded out as the boat slows to a stop and reverses (full at u >= +0.5 m/s, none at u <= -0.5 m/s):
+    // extreme angles give no forward thrust, and a boat sailing backwards turns the wrong way, which locks it in place.
+    {
+      const Na = [0, 1].map(i => wrench(i, alpha[i])[2]);               // moment each sail gives at its arc-limited angle
+      const need = Nc - Na[0] - Na[1], up = need > 0;                    // moment still missing, and its direction
+      const room = [0, 1].map(i => Math.max(0, up ? ext[i].hi - Na[i] : Na[i] - ext[i].lo));
+      const f = clamp(Math.abs(need) / Math.max(room[0] + room[1], 1e-6), 0, 1) * clamp(s.u + .5, 0, 1);
+      const tgt = [0, 1].map(i => up ? ext[i].aHi : ext[i].aLo);
+      alpha = backoff(alpha, alpha.map((a, i) => a + f * (tgt[i] - a)));     // blend toward the extremes, limited so the combined thrust stays >= 0
     }
     this.diff = (this.side[0] * (alpha[0] - star[0]) - this.side[1] * (alpha[1] - star[1])) / 2;   // for display
     return theta(alpha);
@@ -422,14 +474,15 @@ const Controller = {
     // as before, so the sign of the error cannot flip back and forth and stop the turn.
     let err = wrap(G.psiC - s.psi);
     if (Math.abs(err) > 150 * D2R && this.turnDir) err = this.turnDir * Math.abs(err); else this.turnDir = Math.sign(err);
-    // No fixed limit on turn rate. The yaw-rate command is the heading P term, except that for large errors it
-    // follows a braking curve, sqrt(2 x decel x error), so the turn rate keeps growing with the error but the boat can
-    // still stop on the new course (a plain P term at 180 deg of error asks for an unreachable 5 rad/s and the boat
-    // overshoots and oscillates). decel is the yaw deceleration the sails can really supply: about 0.2 rad/s^2 in a
-    // 6 m/s apparent wind (measured from the simulated boat), scaling with wind speed squared (sail moment grows with
-    // dynamic pressure). An optimistic value lets the boat spin past the new course and turn the long way round.
-    const Va = Math.hypot((s.aw[0][0] + s.aw[1][0]) / 2, (s.aw[0][1] + s.aw[1][1]) / 2), decel = clamp(.2 * (Va / 6) ** 2, .02, .5);
-    const rC = Math.sign(err) * Math.min(g.kPsi * Math.abs(err), Math.sqrt(2 * decel * Math.abs(err)));
+    // Turn at the maximum yaw rate the sails can support. The commanded yaw rate is the heading P term, limited by a
+    // braking curve: the highest rate from which the sails can still stop the boat on the new course. Braking from rate r
+    // takes r^2/(2a) of heading, plus r x tau for the sails to swing to their braking angles at the servo rate limit, so the
+    // largest allowed rate solves err = r^2/(2a) + r x tau. a is the yaw deceleration the sails can actually supply at the
+    // present apparent wind, measured by trim() as 70% of the smaller of the two largest available yaw moments / Iz.
+    const tau = .5 * Math.PI / Math.max(P.sailRate, .1);        // s: time for the sails to swing about 90 deg
+    const aB = this.aBrake, aT = aB * tau;
+    const rBrake = -aT + Math.sqrt(aT * aT + 2 * aB * Math.abs(err));
+    const rC = Math.sign(err) * Math.min(g.kPsi * Math.abs(err), rBrake);
     // Integral action trims steady offsets (e.g. weather helm) and adds extra turning moment when a large error
     // persists. It is discarded whenever the commanded course jumps (new tack, mode change, new waypoint), so a
     // value wound up during one turn cannot cancel the proportional demand for the next, opposite turn.
@@ -438,13 +491,9 @@ const Controller = {
     this.ih = clamp(this.ih + g.kInt * err * dt, -300, 300);
     const Nc = P.Iz * g.kRate * (rC - s.r) + this.ih;
 
-    // Turn assist: if the heading error is large but the boat is turning at less than half the commanded yaw rate (e.g. just
-    // after a waypoint on a downwind run, where the sails at their max-thrust angles give almost no turning moment), move
-    // the sails toward the angles that give the most turning moment, fully after 0.5 s of slow turning, giving up thrust until
-    // the boat is turning at more than half the commanded rate. The timer drains quickly once it is.
-    const slow = Math.abs(err) > 45 * D2R && Math.abs(s.r) < .5 * Math.abs(rC);
-    this.stuckT = slow ? this.stuckT + dt : Math.max(0, this.stuckT - 2 * dt);
-    const cmd = this.trim(s, Nc, G.mode === 'hold', clamp(this.stuckT / .5, 0, 1));
+    // The sails are trimmed continuously for the yaw moment the loops demand (see trim()): the normal trim keeps each sail
+    // near its maximum-thrust angle, and only the moment it cannot supply is taken from the extreme angles.
+    const cmd = this.trim(s, Nc, G.mode === 'hold');
     this.info = { mode: G.mode, e: G.e, k: this.k, n: route.wps.length, tack: this.tack, diff: this.diff, over: this.over, lim: this.lim, err };
     return cmd;
   }
@@ -483,13 +532,14 @@ function readControls() {
   wind.vx = -wind.ws * Math.cos(wind.wf); wind.vy = -wind.ws * Math.sin(wind.wf);       // wind velocity vector (blowing toward)
   Controller.gains = { kPsi: +$('kp').value, kRate: +$('kr').value, kInt: +$('ki').value };
   Controller.keepOut = +$('ko').value * D2R; $('kov').textContent = $('ko').value + '°';
+  Controller.keepOutDown = +$('kd').value * D2R; $('kdv').textContent = $('kd').value + '°';
   Controller.returnLimit = +$('rt').value / 100; $('rtv').textContent = $('rt').value + '% of half-width';
   P.sailRate = +$('rl').value * D2R; route.loop = $('lp').checked;
   $('wdv').textContent = wind.wd + '°'; $('wsv').textContent = wind.ws + ' m/s';
   $('kpv').textContent = $('kp').value; $('krv').textContent = $('kr').value; $('kiv').textContent = $('ki').value;
   $('rlv').textContent = $('rl').value + ' °/s';
 }
-['wd', 'ws', 'ko', 'rt', 'kp', 'kr', 'ki', 'rl', 'lp'].forEach(id => $(id).addEventListener('input', readControls));
+['wd', 'ws', 'ko', 'kd', 'rt', 'kp', 'kr', 'ki', 'rl', 'lp'].forEach(id => $(id).addEventListener('input', readControls));
 readControls();
 $('kdef').onclick = () => { $('kp').value = DEF_GAINS.kp; $('kr').value = DEF_GAINS.kr; $('ki').value = DEF_GAINS.ki; readControls(); };
 $('run').onclick = () => { running = !running; $('run').textContent = running ? 'Stop' : 'Start'; $('step').disabled = running; };
@@ -622,7 +672,7 @@ function draw() {
   cx.strokeStyle = css('--acc'); cx.setLineDash([6, 6]); cx.beginPath();
   legs.forEach(([a, b]) => { cx.moveTo(X(a.x), Y(a.y)); cx.lineTo(X(b.x), Y(b.y)); }); cx.stroke(); cx.setLineDash([]);
   // trail, coloured by the control mode in effect when each part was sailed
-  const modeVar = { direct: '--ok', returning: '--bad', beating: '--beat', hold: '--mut' }, modeCol = {};
+  const modeVar = { direct: '--ok', returning: '--bad', beating: '--beat', gybing: '--gybe', hold: '--mut' }, modeCol = {};
   for (const m in modeVar) modeCol[m] = css(modeVar[m]);
   cx.lineWidth = 1 * dpr; cx.lineCap = 'round';
   for (let i = 1; i < trail.length; i++) {
@@ -649,6 +699,12 @@ function draw() {
     cx.beginPath(); cx.moveTo(bx, by); cx.arc(bx, by, rad, -(wa + ko), -(wa - ko)); cx.closePath();   // canvas angles run opposite to world angles
     cx.globalAlpha = .1; cx.fillStyle = css('--bad'); cx.fill(); cx.globalAlpha = .4;
     cx.strokeStyle = css('--bad'); cx.lineWidth = 1.5 * dpr; cx.stroke(); cx.globalAlpha = 1;
+    if (Controller.keepOutDown > 0) {                           // downwind keep-out sector: about the direction the wind blows toward
+      const kd = Controller.keepOutDown, wd = wa + Math.PI;
+      cx.beginPath(); cx.moveTo(bx, by); cx.arc(bx, by, rad, -(wd + kd), -(wd - kd)); cx.closePath();
+      cx.globalAlpha = .1; cx.fillStyle = css('--gybe'); cx.fill(); cx.globalAlpha = .4;
+      cx.strokeStyle = css('--gybe'); cx.lineWidth = 1.5 * dpr; cx.stroke(); cx.globalAlpha = 1;
+    }
     if (!running && tgt) {
       cx.beginPath(); cx.moveTo(bx, by); cx.lineTo(X(tgt.x), Y(tgt.y));
       cx.strokeStyle = '#9333ea'; cx.lineWidth = 1.5 * dpr; cx.setLineDash([6 * dpr, 5 * dpr]); cx.stroke(); cx.setLineDash([]);
